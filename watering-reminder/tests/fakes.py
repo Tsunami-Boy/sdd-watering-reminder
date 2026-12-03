@@ -133,6 +133,9 @@ class FakeRepository:
                 claimed.append(DueReminder(rem, plant, self.users[plant.chat_id]))
         return claimed
 
+    async def earliest_next_send_at(self) -> datetime | None:
+        return min((r.next_send_at for r in self.reminders.values()), default=None)
+
     async def record_sent(self, plant_id, sent_at, next_send_at, message_id) -> None:
         rem = self.reminders[plant_id]
         self.reminders[plant_id] = replace(

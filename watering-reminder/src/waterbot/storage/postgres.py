@@ -187,6 +187,12 @@ class PostgresRepository:
                 for r in await cur.fetchall()
             ]
 
+    async def earliest_next_send_at(self) -> datetime | None:
+        async with self._conn() as conn:
+            cur = await conn.execute("SELECT min(next_send_at) FROM reminders")
+            row = await cur.fetchone()
+            return row[0] if row else None
+
     async def record_sent(
         self, plant_id: int, sent_at: datetime, next_send_at: datetime, message_id: int | None
     ) -> None:
