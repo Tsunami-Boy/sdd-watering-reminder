@@ -1,4 +1,10 @@
-"""Database-driven reminder loop. State lives in the database, never in process memory."""
+"""Database-driven reminder loop. State lives in the database, never in process memory.
+
+The loop does not poll: after each pass it sleeps until the next relevant moment (the earliest
+pending next_send_at or the 08:00 local at which a plant becomes due), capped at
+MAX_SLEEP_SECONDS. The bot wakes it early through a Waker when a plant is added, a watering is
+registered or a zone changes.
+"""
 
 import asyncio
 import logging
@@ -6,8 +12,10 @@ from datetime import datetime
 
 from waterbot.domain.clock import Clock
 from waterbot.domain.schedule import (
+    REMINDER_TIME,
     in_send_window,
     is_due,
+    local_slot_to_utc,
     next_allowed_send,
     next_due_on,
     next_send_slot,
@@ -17,16 +25,52 @@ from waterbot.storage.interface import Repository
 
 log = logging.getLogger(__name__)
 
-TICK_SECONDS = 60
+RETRY_SECONDS = 60  # pause after a failed pass
+MAX_SLEEP_SECONDS = 3600  # safety cap: one pass per hour at most when nothing is pending
+MIN_SLEEP_SECONDS = 1.0
+WAKE_SLACK_SECONDS = 0.5  # sleep slightly past the target so the clock has surely reached it
 LEASE_SECONDS = 120
 
 
-async def _create_new_reminders(repo: Repository, now: datetime) -> None:
+class Waker:
+    """Lets the bot wake the scheduler early (plant added, watering registered, zone changed)."""
+
+    def __init__(self) -> None:
+        self._event = asyncio.Event()
+
+    def notify(self) -> None:
+        self._event.set()
+
+    def clear(self) -> None:
+        self._event.clear()
+
+    async def wait(self, timeout: float) -> None:
+        try:
+            await asyncio.wait_for(self._event.wait(), timeout)
+        except TimeoutError:
+            pass
+
+
+def _earliest(*times: datetime | None) -> datetime | None:
+    found = [t for t in times if t is not None]
+    return min(found) if found else None
+
+
+async def _create_new_reminders(repo: Repository, now: datetime) -> datetime | None:
+    """Create reminders for due plants; return when the next not-yet-due plant becomes due."""
+    upcoming: datetime | None = None
     for plant, user in await repo.plants_without_reminder():
         zone = user.timezone
-        if zone and is_due(plant, zone, now):
+        if not zone:
+            continue
+        if is_due(plant, zone, now):
             due_on = next_due_on(plant, zone)
             await repo.create_reminder(plant.id, due_on, next_allowed_send(zone, now))
+        else:
+            upcoming = _earliest(
+                upcoming, local_slot_to_utc(next_due_on(plant, zone), REMINDER_TIME, zone)
+            )
+    return upcoming
 
 
 async def _send_due_reminders(repo: Repository, notifier: Notifier, now: datetime) -> None:
@@ -46,26 +90,39 @@ async def _send_due_reminders(repo: Repository, notifier: Notifier, now: datetim
                 repeat=item.reminder.send_count > 0,
             )
         except Exception:
-            # The lease on next_send_at expires and the next tick retries.
+            # The lease on next_send_at expires and a later pass retries.
             log.exception("failed to send reminder plant_id=%s chat_id=%s", plant.id, plant.chat_id)
             continue
         await repo.record_sent(plant.id, now, next_send_slot(zone, now), message_id)
 
 
-async def tick(repo: Repository, notifier: Notifier, clock: Clock) -> None:
+async def tick(repo: Repository, notifier: Notifier, clock: Clock) -> datetime | None:
+    """One pass. Returns when there is next something to do (None: nothing pending)."""
     now = clock.now()
-    await _create_new_reminders(repo, now)
+    upcoming = await _create_new_reminders(repo, now)
     await _send_due_reminders(repo, notifier, now)
+    return _earliest(upcoming, await repo.earliest_next_send_at())
+
+
+def sleep_seconds(wake_at: datetime | None, now: datetime) -> float:
+    if wake_at is None:
+        return MAX_SLEEP_SECONDS
+    seconds = (wake_at - now).total_seconds() + WAKE_SLACK_SECONDS
+    return min(max(seconds, MIN_SLEEP_SECONDS), MAX_SLEEP_SECONDS)
 
 
 async def run_forever(
-    repo: Repository, notifier: Notifier, clock: Clock, interval: float = TICK_SECONDS
+    repo: Repository, notifier: Notifier, clock: Clock, waker: Waker | None = None
 ) -> None:
+    waker = waker or Waker()
     while True:
+        waker.clear()  # a notify() during the pass makes the next wait return immediately
         try:
-            await tick(repo, notifier, clock)
+            wake_at = await tick(repo, notifier, clock)
+            delay = sleep_seconds(wake_at, clock.now())
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("scheduler tick failed")
-        await asyncio.sleep(interval)
+            delay = RETRY_SECONDS
+        await waker.wait(delay)

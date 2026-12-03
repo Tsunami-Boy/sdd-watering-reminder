@@ -29,7 +29,8 @@ class BotRuntime:
             builder = builder.updater(None)  # updates arrive through our own HTTP endpoint
         self._application = builder.build()
         clock = clock_from_offset(settings.clock_offset_hours)
-        register_handlers(self._application, BotService(repo, clock))
+        self._waker = scheduler.Waker()
+        register_handlers(self._application, BotService(repo, clock, self._waker))
         self._notifier = TelegramNotifier(self._application.bot)
         self._clock = clock
         self._scheduler_task: asyncio.Task | None = None
@@ -50,7 +51,7 @@ class BotRuntime:
             await app.bot.delete_webhook()
             await app.updater.start_polling()
         self._scheduler_task = asyncio.create_task(
-            scheduler.run_forever(self._repo, self._notifier, self._clock)
+            scheduler.run_forever(self._repo, self._notifier, self._clock, self._waker)
         )
         log.info("bot started in %s mode", self._settings.run_mode)
 

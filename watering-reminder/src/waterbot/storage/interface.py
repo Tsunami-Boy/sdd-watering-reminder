@@ -51,6 +51,10 @@ class Repository(Protocol):
         `lease_seconds` ahead so no other worker claims them and a failed send retries later."""
         ...
 
+    async def earliest_next_send_at(self) -> datetime | None:
+        """Smallest next_send_at among pending reminders, or None if there are none."""
+        ...
+
     async def record_sent(
         self, plant_id: int, sent_at: datetime, next_send_at: datetime, message_id: int | None
     ) -> None: ...
