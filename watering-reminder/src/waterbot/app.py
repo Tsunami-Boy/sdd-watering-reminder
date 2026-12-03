@@ -40,6 +40,12 @@ def create_app(
 
     @app.api_route("/healthz", methods=["GET", "HEAD"])
     async def healthz() -> JSONResponse:
+        # Liveness: never touches the database, so monitor pings don't wake Neon.
+        return JSONResponse({"status": "healthy"})
+
+    @app.api_route("/readyz", methods=["GET", "HEAD"])
+    async def readyz() -> JSONResponse:
+        # Readiness: checks the database (manual use only).
         if await repo.health_check():
             return JSONResponse({"status": "healthy"})
         return JSONResponse({"status": "degraded"}, status_code=503)

@@ -49,6 +49,10 @@ Found by inspecting the repository while planning:
 
 - **Decision**: HTTP(s) monitor on `https://<service>.onrender.com/healthz`, 10-minute interval
   (free plan minimum is **verify**), alert contact by email. Induce an outage once to prove the alert (SC-003).
+- **Update (task #1)**: `/healthz` is liveness only and never queries the database, so each
+  UptimeRobot ping does not run `SELECT 1` on Neon (which would keep it awake and consume queries).
+  `/readyz` does the database check (`200`/`503`) and is for manual use, not for the monitor or
+  Render's health check. `render.yaml` keeps `healthCheckPath: /healthz`.
 
 ## 6. Verification approach
 
