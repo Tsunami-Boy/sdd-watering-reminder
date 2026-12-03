@@ -51,7 +51,7 @@ curl http://localhost:8000/readyz    # readiness (consulta la BD)
 
 ```bash
 devbox shell
-uv sync
+uv sync            # usa uv.lock (versionado; el Dockerfile lo copia). Para verificarlo: uv sync --locked
 docker compose up -d db
 export TEST_DATABASE_URL=postgresql://waterbot:waterbot@localhost:5432/waterbot_test
 uv run pytest
