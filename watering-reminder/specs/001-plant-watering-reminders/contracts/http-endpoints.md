@@ -2,17 +2,25 @@
 
 Served by the single FastAPI app on the port Render provides (`PORT`).
 
-## `GET /healthz` (also answers `HEAD`)
+## `GET /healthz` (also answers `HEAD`) — liveness
 
 Used by UptimeRobot (every 10 minutes) and as Render's health check path.
 
 | Case | Response |
 |------|----------|
+| Process up | `200` with `{"status": "healthy"}` |
+
+Does NOT touch the database, so monitor pings do not keep Neon awake or consume queries.
+No authentication, no user data in the response.
+
+## `GET /readyz` (also answers `HEAD`) — readiness
+
+For manual checks only. Runs `SELECT 1` against the database.
+
+| Case | Response |
+|------|----------|
 | App up and database reachable | `200` with `{"status": "healthy"}` |
 | App up, database unreachable | `503` with `{"status": "degraded"}` |
-
-No authentication, no user data in the response. The check must be fast (query `SELECT 1` with a
-short timeout) so that a slow database does not make the monitor time out.
 
 ## `POST /webhook/{secret}`
 

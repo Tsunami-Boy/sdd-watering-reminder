@@ -38,17 +38,34 @@ def client(parts):
         yield c
 
 
-def test_healthz_ok(client):
-    response = client.get("/healthz")
-    assert response.status_code == 200 and response.json() == {"status": "healthy"}
-    assert client.head("/healthz").status_code == 200
+class ExplodingRepository:
+    async def health_check(self) -> bool:
+        raise AssertionError("/healthz must not query the database")
 
 
-def test_healthz_degraded_when_database_is_down(client, parts):
+def test_healthz_does_not_touch_the_database(parts):
+    with TestClient(create_app(SECRET, TOKEN, ExplodingRepository(), parts[1])) as c:
+        assert c.get("/healthz").status_code == 200
+        assert c.get("/healthz").json() == {"status": "healthy"}
+        assert c.head("/healthz").status_code == 200
+
+
+def test_healthz_ok_even_if_database_is_down(client, parts):
     parts[0].healthy = False
-    assert client.get("/healthz").status_code == 503
-    assert client.get("/healthz").json() == {"status": "degraded"}
-    assert client.head("/healthz").status_code == 503
+    assert client.get("/healthz").status_code == 200
+
+
+def test_readyz_ok(client):
+    response = client.get("/readyz")
+    assert response.status_code == 200 and response.json() == {"status": "healthy"}
+    assert client.head("/readyz").status_code == 200
+
+
+def test_readyz_degraded_when_database_is_down(client, parts):
+    parts[0].healthy = False
+    assert client.get("/readyz").status_code == 503
+    assert client.get("/readyz").json() == {"status": "degraded"}
+    assert client.head("/readyz").status_code == 503
 
 
 def test_webhook_wrong_path_secret_is_404(client, parts):

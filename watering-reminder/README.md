@@ -38,7 +38,8 @@ Ver `.env.example`. Nunca subas `.env` a git.
 ```bash
 cp .env.example .env        # completa BOT_TOKEN
 docker compose up --build   # PostgreSQL + bot en modo polling
-curl http://localhost:8000/healthz
+curl http://localhost:8000/healthz   # liveness (sin BD)
+curl http://localhost:8000/readyz    # readiness (consulta la BD)
 ```
 
 ## Tests
