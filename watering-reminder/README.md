@@ -5,7 +5,11 @@ verano y otro para invierno; el bot calcula la temporada según la **zona horari
 te avisa a las **08:00 hora local**. Si no confirmas, insiste cada 4 horas (08:00, 12:00, 16:00,
 20:00) hasta que confirmes.
 
-Especificación y decisiones: [`specs/001-plant-watering-reminders/`](specs/001-plant-watering-reminders/).
+Especificaciones y decisiones:
+
+- [`specs/001-plant-watering-reminders/`](specs/001-plant-watering-reminders/)
+- [`specs/002-production-deployment/`](specs/002-production-deployment/)
+- [`specs/003-manual-watering/`](specs/003-manual-watering/)
 
 ## Comandos del bot
 
@@ -16,6 +20,7 @@ Especificación y decisiones: [`specs/001-plant-watering-reminders/`](specs/001-
 | `/agregar` | Registra una planta: nombre, tipo, días en verano, días en invierno |
 | `/plantas` | Lista tus plantas y su próximo riego |
 | `/eliminar` | Elimina una planta (con confirmación) |
+| `/regar` | Registra un riego manual de una planta y reprograma su próximo riego |
 | `/cancelar` | Cancela el registro en curso |
 
 Temporadas: hemisferio sur, verano octubre–marzo; hemisferio norte, verano abril–septiembre.
