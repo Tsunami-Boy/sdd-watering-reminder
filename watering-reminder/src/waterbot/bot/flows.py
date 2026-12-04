@@ -50,9 +50,9 @@ class BotService:
         self._waker = waker
         self._registrations: dict[int, _Registration] = {}
 
-    def _wake_scheduler(self) -> None:
+    def _wake_scheduler(self, reason: str) -> None:
         if self._waker:
-            self._waker.notify()
+            self._waker.notify(reason)
 
     # commands ---------------------------------------------------------------------------
 
@@ -182,7 +182,7 @@ class BotService:
         now = self._clock.now()
         await self._repo.ensure_user(chat_id, now)
         await change_timezone(self._repo, chat_id, zone, now)
-        self._wake_scheduler()
+        self._wake_scheduler("zone_changed")
         local_time = now.astimezone(ZoneInfo(zone)).strftime("%H:%M")
         return Reply(messages.zona_saved(zone, local_time, season_at(zone, now)))
 
@@ -233,7 +233,7 @@ class BotService:
             reg.step = "name"
             return Reply(messages.NAME_TAKEN)
         self._registrations.pop(chat_id, None)
-        self._wake_scheduler()
+        self._wake_scheduler("plant_added")
         return Reply(messages.plant_saved(plant, next_due_on(plant, user.timezone)))
 
     # watering confirmation and deletion -------------------------------------------------
@@ -247,7 +247,7 @@ class BotService:
         )
         if result is None:
             return Reply(messages.REMINDER_INACTIVE, alert=messages.REMINDER_INACTIVE)
-        self._wake_scheduler()
+        self._wake_scheduler("watered")
         return Reply(messages.watered(result.next_due), edit=True)
 
     async def _own_plant(self, chat_id: int, raw_id: str) -> Plant | None:
@@ -266,7 +266,7 @@ class BotService:
         plant = await self._own_plant(chat_id, raw_id)
         if plant is None or not await self._repo.delete_plant(chat_id, plant.id):
             return Reply(messages.PLANT_GONE, edit=True)
-        self._wake_scheduler()
+        self._wake_scheduler("plant_deleted")
         return Reply(messages.deleted(plant.name), edit=True)
 
     # manual watering --------------------------------------------------------------------
@@ -287,5 +287,5 @@ class BotService:
         )
         if result is None:
             return Reply(messages.PLANT_GONE, edit=True)
-        self._wake_scheduler()
+        self._wake_scheduler("watered")
         return Reply(messages.regar_done(result.plant.name, result.next_due), edit=True)

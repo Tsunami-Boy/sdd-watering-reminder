@@ -37,18 +37,23 @@ class Waker:
 
     def __init__(self) -> None:
         self._event = asyncio.Event()
+        self.reason: str | None = None
 
-    def notify(self) -> None:
+    def notify(self, reason: str = "unknown") -> None:
+        self.reason = reason
         self._event.set()
 
     def clear(self) -> None:
         self._event.clear()
+        self.reason = None
 
-    async def wait(self, timeout: float) -> None:
+    async def wait(self, timeout: float) -> bool:
+        """Wait up to timeout seconds; True if notify() interrupted it, False on timeout."""
         try:
             await asyncio.wait_for(self._event.wait(), timeout)
         except TimeoutError:
-            pass
+            return False
+        return True
 
 
 def _earliest(*times: datetime | None) -> datetime | None:
@@ -93,6 +98,7 @@ async def _send_due_reminders(repo: Repository, notifier: Notifier, now: datetim
             # The lease on next_send_at expires and a later pass retries.
             log.exception("failed to send reminder plant_id=%s chat_id=%s", plant.id, plant.chat_id)
             continue
+        log.info("reminder sent plant_id=%s repeat=%s", plant.id, item.reminder.send_count > 0)
         await repo.record_sent(plant.id, now, next_send_slot(zone, now), message_id)
 
 
@@ -120,9 +126,13 @@ async def run_forever(
         try:
             wake_at = await tick(repo, notifier, clock)
             delay = sleep_seconds(wake_at, clock.now())
+            wake_label = wake_at.isoformat() if wake_at else "none"
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("scheduler tick failed")
             delay = RETRY_SECONDS
-        await waker.wait(delay)
+            wake_label = "none"
+        log.info("scheduler sleeping seconds=%s wake_at=%s", delay, wake_label)
+        if await waker.wait(delay):
+            log.info("scheduler woken early reason=%s", waker.reason)

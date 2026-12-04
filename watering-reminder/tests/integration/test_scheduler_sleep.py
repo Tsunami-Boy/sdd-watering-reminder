@@ -129,6 +129,24 @@ async def test_manual_watering_wakes_the_scheduler(fake_repo):
     assert waker._event.is_set()
 
 
+async def test_scheduler_logs_sleep_wake_and_sent(fake_repo, notifier, caplog):
+    await setup_plant(fake_repo)  # due 17 Jan -> 11:00 UTC
+    clock = FakeClock(utc(2026, 1, 17, 11, 0))
+    waker = Waker()
+    with caplog.at_level("INFO", logger="waterbot.scheduler"):
+        task = asyncio.create_task(run_forever(fake_repo, notifier, clock, waker))
+        await asyncio.sleep(0.05)
+        waker.notify("plant_added")
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert "reminder sent plant_id=1 repeat=False" in caplog.text
+    assert "scheduler sleeping seconds=" in caplog.text
+    assert "wake_at=2026-01-17T15:00:00" in caplog.text
+    assert "scheduler woken early reason=plant_added" in caplog.text
+
+
 async def test_waker_interrupts_a_long_sleep():
     waker = Waker()
     asyncio.get_running_loop().call_later(0.01, waker.notify)
